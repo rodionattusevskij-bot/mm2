@@ -1,0 +1,199 @@
+-- MM2 Mobile ESP + Fly (Speed 50) + Anti-Detect 2026
+-- Для Delta / Mobile Executors
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+local flying = false
+local flySpeed = 50
+local bv, bg
+local moveDir = Vector3.new(0,0,0)
+
+-- ==================== ANTI-DETECT ====================
+local mt = getrawmetatable(game)
+local oldNamecall = mt.__namecall
+setreadonly(mt, false)
+
+mt.__namecall = newcclosure(function(self, ...)
+    local method = getnamecallmethod()
+    local args = {...}
+    
+    if method == "FireServer" then
+        if args[1] and typeof(args[1]) == "string" then
+            if string.find(args[1], "Report") or string.find(args[1], "Ban") or string.find(args[1], "Kick") then
+                return wait(9e9) -- блокировка подозрительных вызовов
+            end
+        end
+    end
+    return oldNamecall(self, ...)
+end)
+
+setreadonly(mt, true)
+
+print("Anti-Detect загружен")
+
+-- ==================== MOBILE FLY GUI ====================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local FlyFrame = Instance.new("Frame")
+FlyFrame.Size = UDim2.new(0, 180, 0, 180)
+FlyFrame.Position = UDim2.new(0, 20, 1, -200)
+FlyFrame.BackgroundTransparency = 0.5
+FlyFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+FlyFrame.Parent = ScreenGui
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 30)
+Title.BackgroundTransparency = 1
+Title.Text = "FLY (Speed 50)"
+Title.TextColor3 = Color3.fromRGB(0, 255, 255)
+Title.TextScaled = true
+Title.Parent = FlyFrame
+
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Size = UDim2.new(0.9, 0, 0, 40)
+ToggleBtn.Position = UDim2.new(0.05, 0, 0, 40)
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+ToggleBtn.Text = "ВКЛ/ВЫКЛ FLY"
+ToggleBtn.TextColor3 = Color3.new(1,1,1)
+ToggleBtn.TextScaled = true
+ToggleBtn.Parent = FlyFrame
+
+-- Простой джойстик (4 направления + вверх/вниз)
+local function createDirButton(text, pos, dir)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 50, 0, 50)
+    btn.Position = pos
+    btn.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+    btn.Text = text
+    btn.TextColor3 = Color3.new(1,1,1)
+    btn.Parent = FlyFrame
+    btn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            moveDir = dir
+        end
+    end)
+    btn.InputEnded:Connect(function()
+        moveDir = Vector3.new(0,0,0)
+    end)
+    return btn
+end
+
+createDirButton("↑", UDim2.new(0.3, 0, 0.45, 0), Vector3.new(0,0,-1))  -- Forward
+createDirButton("↓", UDim2.new(0.3, 0, 0.75, 0), Vector3.new(0,0,1))   -- Back
+createDirButton("←", UDim2.new(0.05, 0, 0.6, 0), Vector3.new(-1,0,0))
+createDirButton("→", UDim2.new(0.55, 0, 0.6, 0), Vector3.new(1,0,0))
+createDirButton("▲", UDim2.new(0.8, 0, 0.45, 0), Vector3.new(0,1,0))   -- Up
+createDirButton("▼", UDim2.new(0.8, 0, 0.75, 0), Vector3.new(0,-1,0))  -- Down
+
+local function startFly()
+    if flying then return end
+    local char = LocalPlayer.Character
+    if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+    
+    local root = char.HumanoidRootPart
+    bv = Instance.new("BodyVelocity")
+    bg = Instance.new("BodyGyro")
+    
+    bv.MaxForce = Vector3.new(1e5,1e5,1e5)
+    bv.Velocity = Vector3.new()
+    bv.Parent = root
+    
+    bg.MaxTorque = Vector3.new(1e5,1e5,1e5)
+    bg.P = 12500
+    bg.Parent = root
+    
+    flying = true
+    
+    spawn(function()
+        while flying and char.Parent do
+            local camLook = Camera.CFrame.LookVector
+            local camRight = Camera.CFrame.RightVector
+            local velocity = (camLook * moveDir.Z + camRight * moveDir.X + Vector3.new(0, moveDir.Y, 0)) * flySpeed
+            bv.Velocity = velocity
+            bg.CFrame = Camera.CFrame
+            RunService.RenderStepped:Wait()
+        end
+    end)
+end
+
+local function stopFly()
+    flying = false
+    if bv then bv:Destroy() end
+    if bg then bg:Destroy() end
+end
+
+ToggleBtn.MouseButton1Click:Connect(function()
+    if flying then
+        stopFly()
+        ToggleBtn.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+    else
+        startFly()
+        ToggleBtn.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+    end
+end)
+
+-- ==================== ESP ====================
+local espFolder = Instance.new("Folder")
+espFolder.Name = "MM2ESP"
+espFolder.Parent = game.CoreGui
+
+local function createESP(plr)
+    if plr == LocalPlayer then return end
+    
+    local function update()
+        local char = plr.Character
+        if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+        
+        local root = char.HumanoidRootPart
+        local role = "Innocent"
+        local color = Color3.fromRGB(0, 255, 0)
+        
+        if char:FindFirstChild("Knife") then
+            role = "Murderer"
+            color = Color3.fromRGB(255, 0, 0)
+        elseif char:FindFirstChild("Gun") then
+            role = "Sheriff"
+            color = Color3.fromRGB(0, 100, 255)
+        end
+        
+        local bb = Instance.new("BillboardGui")
+        bb.Adornee = root
+        bb.Size = UDim2.new(0, 250, 0, 60)
+        bb.StudsOffset = Vector3.new(0, 4, 0)
+        bb.AlwaysOnTop = true
+        bb.Parent = espFolder
+        
+        local txt = Instance.new("TextLabel")
+        txt.Size = UDim2.new(1,0,1,0)
+        txt.BackgroundTransparency = 1
+        txt.Text = plr.Name .. "\n[" .. role .. "]"
+        txt.TextColor3 = color
+        txt.TextScaled = true
+        txt.Font = Enum.Font.GothamBold
+        txt.Parent = bb
+        
+        local hl = Instance.new("Highlight")
+        hl.Adornee = char
+        hl.FillColor = color
+        hl.OutlineColor = color
+        hl.FillTransparency = 0.6
+        hl.Parent = char
+    end
+    
+    plr.CharacterAdded:Connect(update)
+    if plr.Character then update() end
+end
+
+for _, p in ipairs(Players:GetPlayers()) do createESP(p) end
+Players.PlayerAdded:Connect(createESP)
+
+print("✅ Мобильный скрипт загружен!")
+print("• ESP показывает роли")
+print("• Fly — используй кнопки на экране")
